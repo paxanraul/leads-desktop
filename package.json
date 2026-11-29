@@ -1,0 +1,28 @@
+{
+  "name": "dispatch-macos",
+  "productName": "Лиды",
+  "version": "1.0.0",
+  "description": "Рабочее место для черновиков, контактов и мессенджеров",
+  "author": "Local build",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron .",
+    "package": "npm run build && node package.mjs",
+    "package:windows": "node package-windows.mjs",
+    "test": "node --test test/*.test.cjs"
+  },
+  "dependencies": {
+    "csv-parse": "^7.0.3",
+    "node-pty": "1.1.0",
+    "read-excel-file": "9.3.20"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "electron": "45.5.0",
+    "esbuild": "^0.28.0"
+  }
+}

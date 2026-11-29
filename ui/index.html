@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Лиды</title>
+  <!-- mac:begin -->
+  <link rel="stylesheet" href="xterm.css">
+  <!-- mac:end -->
+  <link rel="stylesheet" href="style.css">
+  <script defer src="bundle.js"></script>
+</head>
+<body>
+  <header class="titlebar">
+    <div class="brand"><span class="brand-icon" data-icon="brand"></span>Лиды</div>
+    <div class="title-actions">
+      <!-- mac:begin -->
+      <button id="settings" class="icon-button" title="Настройки Codex" aria-label="Настройки Codex" data-icon="settings"></button>
+      <!-- mac:end -->
+      <button id="import" class="button secondary" data-icon="import">Импортировать</button>
+    </div>
+  </header>
+  <main class="workbench">
+    <aside class="sidebar" aria-label="Очередь">
+      <div class="campaign-area">
+        <label for="campaign">Кампания</label>
+        <div class="campaign-picker">
+          <div class="select-frame"><select id="campaign" aria-label="Кампания"></select><span data-icon="chevron"></span></div>
+          <button id="edit-campaign" class="icon-button" title="Изменить кампанию" aria-label="Изменить кампанию" data-icon="edit"></button>
+          <button id="new-campaign" class="icon-button" title="Новая кампания" aria-label="Новая кампания" data-icon="plus"></button>
+        </div>
+      </div>
+      <div class="queue-top">
+        <div class="queue-title"><h2>Очередь</h2><span id="progress-count"></span></div>
+        <progress id="progress" value="0" max="1" aria-label="Отправлено"></progress>
+        <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Найти контакт" aria-label="Найти контакт"><kbd>⌘ F</kbd></label>
+        <div id="filters" class="filters" aria-label="Фильтр очереди">
+          <button data-filter="pending" aria-pressed="true">К отправке</button>
+          <button data-filter="sent" aria-pressed="false">Отправлено</button>
+          <button data-filter="skipped" aria-pressed="false">Пропущено</button>
+        </div>
+      </div>
+      <div id="queue" class="queue" aria-label="Контакты"></div>
+      <div class="queue-footer"><button id="add-contact" class="button quiet" data-icon="plus">Добавить контакт</button></div>
+    </aside>
+    <section class="workspace" aria-label="Рабочая область">
+      <nav id="tabs" class="tabs" aria-label="Вкладки">
+        <button data-tab="draft" data-icon="draft" aria-pressed="true">Черновик</button>
+        <button data-tab="telegram" data-icon="telegram" aria-pressed="false">Telegram</button>
+        <button data-tab="whatsapp" data-icon="whatsapp" aria-pressed="false">WhatsApp</button>
+        <button data-tab="max" data-icon="max" aria-pressed="false">MAX</button>
+      </nav>
+      <section id="draft-panel" class="draft-panel">
+        <div id="empty" class="empty">
+          <div class="empty-icon" data-icon="draft"></div>
+          <h1 id="empty-heading">Добавь контакты</h1>
+          <p id="empty-copy">Загрузи таблицу Excel или CSV, чтобы подготовить черновики и по очереди открыть нужные чаты.</p>
+          <div class="empty-actions">
+            <button id="empty-import" class="button primary" data-icon="import">Импортировать таблицу</button>
+            <button id="empty-add" class="button quiet">Добавить вручную</button>
+          </div>
+        </div>
+        <div id="editor" class="editor" hidden>
+          <div class="editor-heading">
+            <div class="heading-copy"><h1 id="contact-name"></h1><p id="contact-sector"></p></div>
+            <div class="detail-tools">
+              <button id="history" class="icon-button" data-icon="history" title="История контакта" aria-label="История контакта"></button>
+              <button id="edit-contact" class="button secondary" data-icon="edit">Карточка</button>
+            </div>
+          </div>
+          <div id="notes" class="notes" hidden></div>
+          <div id="channel-picker" class="channels" aria-label="Канал отправки"></div>
+          <div id="contact-status" class="contact-status" hidden></div>
+          <div class="compose">
+            <div class="compose-label"><label for="draft">Сообщение</label><span id="draft-count"></span></div>
+            <textarea id="draft" spellcheck="false" placeholder="Введи сообщение или возьми текст кампании."></textarea>
+          </div>
+          <div class="compose-tools">
+            <button id="common-text" class="button quiet" data-icon="layers">Общий текст</button>
+            <!-- mac:begin -->
+            <button id="generate" class="button quiet" data-icon="spark">Под сферу</button>
+            <!-- mac:end -->
+          </div>
+          <div class="editor-footer">
+            <button id="skip" class="button quiet">Пропустить</button>
+            <button id="open-chat" class="button primary">Открыть чат</button>
+          </div>
+        </div>
+      </section>
+      <section id="web-panel" class="web-panel" hidden>
+        <div class="web-toolbar">
+          <div class="web-summary"><strong id="web-contact"></strong><small id="web-hint"></small></div>
+          <div class="web-tools">
+            <button id="copy-draft" class="button secondary" data-icon="copy">Скопировать текст</button>
+            <button id="web-reload" class="icon-button" aria-label="Обновить вкладку" title="Обновить вкладку" data-icon="refresh"></button>
+            <button id="external" class="icon-button" aria-label="Открыть в браузере" title="Открыть в браузере" data-icon="external"></button>
+          </div>
+        </div>
+        <div id="web-surface" aria-label="Страница мессенджера"></div>
+        <div id="web-error" class="web-error" hidden>
+          <div>
+            <p id="web-error-text" role="status"></p>
+            <div class="web-error-actions">
+              <button id="web-error-retry" class="button secondary">Обновить вкладку</button>
+              <button id="web-error-external" class="button primary" data-icon="external">Открыть в браузере</button>
+            </div>
+          </div>
+        </div>
+        <div id="web-footer" class="web-footer" hidden>
+          <button id="back-draft" class="button quiet">К черновику</button>
+          <div class="web-footer-actions">
+            <button id="web-skip" class="button quiet">Пропустить</button>
+            <button id="mark-sent" class="button primary" data-icon="check">Отметить отправленным и дальше</button>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+  <!-- mac:begin -->
+  <section id="terminal-panel" class="terminal-panel" aria-label="Codex CLI">
+    <div id="terminal-grip" title="Изменить высоту терминала" hidden></div>
+    <div class="terminal-bar">
+      <button id="terminal-toggle" class="button quiet" aria-expanded="false" data-icon="terminal">Codex CLI</button>
+      <span id="terminal-state" class="terminal-state" hidden></span>
+      <div class="terminal-actions">
+        <button id="paste-context" class="button quiet" data-icon="paste" hidden>Вставить контекст</button>
+        <button id="terminal-resume" class="button quiet" hidden>История сессий</button>
+      </div>
+    </div>
+    <div id="terminal-body" class="terminal-body" hidden>
+      <div id="terminal"></div>
+      <div id="terminal-start-actions" class="terminal-start" hidden>
+        <button id="terminal-start" class="button primary">Запустить Codex</button>
+        <button id="terminal-settings" class="button secondary">Путь к Codex</button>
+      </div>
+    </div>
+  </section>
+  <!-- mac:end -->
+  <dialog id="dialog">
+    <form id="modal-form">
+      <div class="dialog-heading"><h2 id="dialog-title"></h2><button type="button" class="icon-button" id="dialog-close" aria-label="Закрыть" data-icon="close"></button></div>
+      <div id="dialog-content" class="dialog-content"></div>
+      <footer id="dialog-footer" class="dialog-footer"></footer>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

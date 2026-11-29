@@ -1,0 +1,8 @@
+node_modules/
+build/
+ui/bundle.js
+ui/xterm.css
+.DS_Store
+*.sqlite
+*.sqlite-*
+.env
