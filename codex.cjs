@@ -1,8 +1,10 @@
 const { app, dialog } = require('electron');
 const { spawn } = require('node:child_process');
-const { accessSync, constants, mkdirSync, statSync } = require('node:fs');
+const { mkdirSync } = require('node:fs');
 const { mkdtemp, readFile, rm } = require('node:fs/promises');
-const { dirname, isAbsolute, join } = require('node:path');
+const { isAbsolute, join } = require('node:path');
+const { findCodex, codexEnvironment } = require('./codex-path.cjs');
+const windows = process.platform === 'win32';
 
 module.exports = function registerCodex({ store, getWindow, handle, emit }) {
   let terminal, generation;
@@ -10,21 +12,10 @@ module.exports = function registerCodex({ store, getWindow, handle, emit }) {
   function codexBinary() {
     const home = app.getPath('home');
     const custom = store.setting('codexPath');
-    const dirs = [...(process.env.PATH || '').split(':'), '/opt/homebrew/bin', '/usr/local/bin',
-      join(home, '.local', 'bin'), join(home, '.npm-global', 'bin')].filter(isAbsolute);
-    for (const path of custom ? [custom] : dirs.map(dir => join(dir, 'codex'))) {
-      try {
-        accessSync(path, constants.X_OK);
-        if (statSync(path).isFile()) return path;
-      } catch {}
-    }
+    const binary = findCodex({ custom, home });
+    if (binary) return binary;
     throw new Error(custom ? 'Указанный файл Codex недоступен. Выбери другой в настройках.' :
-      'Codex CLI не найден. Укажи исполняемый файл в настройках.');
-  }
-
-  function codexEnvironment(path) {
-    return { ...process.env, PATH: [dirname(path), '/opt/homebrew/bin', '/usr/local/bin',
-      process.env.PATH || '/usr/bin:/bin'].join(':') };
+      'Codex CLI не найден. Установи его и перезапусти «Лиды» или укажи путь в настройках.');
   }
 
   function codexWorkspace() {
@@ -39,7 +30,8 @@ module.exports = function registerCodex({ store, getWindow, handle, emit }) {
     const cwd = codexWorkspace();
     const options = ['--sandbox', 'read-only', '--ask-for-approval', 'on-request'];
     terminal = require('node-pty').spawn(path, resume ? ['resume', ...options] : options, {
-      name: 'xterm-256color', cols, rows, cwd, env: codexEnvironment(path)
+      name: 'xterm-256color', cols, rows, cwd,
+      env: { ...codexEnvironment(path), TERM: 'xterm-256color' }
     });
     const instance = terminal;
     instance.onData(data => emit('terminal:data', data));
@@ -102,7 +94,10 @@ module.exports = function registerCodex({ store, getWindow, handle, emit }) {
 
   handle('codex:choose', async () => {
     const answer = await dialog.showOpenDialog(getWindow(), {
-      title: 'Выбрать исполняемый файл codex', defaultPath: '/opt/homebrew/bin', properties: ['openFile', 'showHiddenFiles']
+      title: 'Выбрать исполняемый файл Codex',
+      defaultPath: windows ? app.getPath('home') : '/opt/homebrew/bin',
+      properties: ['openFile', 'showHiddenFiles'],
+      ...(windows && { filters: [{ name: 'Codex CLI', extensions: ['exe', 'cmd', 'bat', 'ps1'] }] })
     });
     return answer.canceled ? '' : answer.filePaths[0];
   });

@@ -81,11 +81,20 @@ export function setupCodex({
   }
 
   let terminal, fit, running = false, started = false;
+  function terminalTheme() {
+    const tokens = getComputedStyle(document.documentElement);
+    const background = tokens.getPropertyValue('--terminal-bg').trim();
+    const foreground = tokens.getPropertyValue('--text').trim();
+    return { background, foreground, cursor: foreground };
+  }
+  new MutationObserver(() => {
+    if (terminal) terminal.options.theme = terminalTheme();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   function initTerminal() {
     if (terminal) return;
     terminal = new Terminal({
       fontFamily: 'Menlo, Monaco, monospace', fontSize: 12, cursorBlink: true, scrollback: 3000,
-      theme: { background: '#0e0e10', foreground: '#e5e5e8', cursor: '#e5e5e8' }
+      theme: terminalTheme()
     });
     fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -170,7 +179,7 @@ export function setupCodex({
   });
 
   const codexActions = {
-    settings: settingsDialog, 'terminal-settings': settingsDialog, generate: generationDialog,
+    'terminal-settings': settingsDialog, generate: generationDialog,
     'terminal-toggle': toggleTerminal, 'terminal-start': () => startTerminal(),
     'terminal-resume': () => startTerminal(true), 'paste-context': pasteContext
   };

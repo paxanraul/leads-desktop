@@ -5,9 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Лиды</title>
-  <!-- mac:begin -->
   <link rel="stylesheet" href="xterm.css">
-  <!-- mac:end -->
   <link rel="stylesheet" href="style.css">
   <script defer src="bundle.js"></script>
 </head>
@@ -15,9 +13,8 @@
   <header class="titlebar">
     <div class="brand"><span class="brand-icon" data-icon="brand"></span>Лиды</div>
     <div class="title-actions">
-      <!-- mac:begin -->
-      <button id="settings" class="icon-button" title="Настройки Codex" aria-label="Настройки Codex" data-icon="settings"></button>
-      <!-- mac:end -->
+      <button id="auto-open" class="button secondary">Автоотправка</button>
+      <button id="settings" class="icon-button" title="Настройки" aria-label="Настройки" data-icon="settings"></button>
       <button id="import" class="button secondary" data-icon="import">Импортировать</button>
     </div>
   </header>
@@ -34,7 +31,7 @@
       <div class="queue-top">
         <div class="queue-title"><h2>Очередь</h2><span id="progress-count"></span></div>
         <progress id="progress" value="0" max="1" aria-label="Отправлено"></progress>
-        <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Найти контакт" aria-label="Найти контакт"><kbd>⌘ F</kbd></label>
+        <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Найти контакт" aria-label="Найти контакт"><kbd id="search-shortcut">⌘ F</kbd></label>
         <div id="filters" class="filters" aria-label="Фильтр очереди">
           <button data-filter="pending" aria-pressed="true">К отправке</button>
           <button data-filter="sent" aria-pressed="false">Отправлено</button>
@@ -51,6 +48,10 @@
         <button data-tab="whatsapp" data-icon="whatsapp" aria-pressed="false">WhatsApp</button>
         <button data-tab="max" data-icon="max" aria-pressed="false">MAX</button>
       </nav>
+      <section id="auto-status" class="auto-status" aria-label="Автоотправка" hidden>
+        <div role="status"><strong id="auto-summary"></strong><small id="auto-detail"></small></div>
+        <div id="auto-actions" class="auto-actions"></div>
+      </section>
       <section id="draft-panel" class="draft-panel">
         <div id="empty" class="empty">
           <div class="empty-icon" data-icon="draft"></div>
@@ -78,12 +79,10 @@
           </div>
           <div class="compose-tools">
             <button id="common-text" class="button quiet" data-icon="layers">Общий текст</button>
-            <!-- mac:begin -->
             <button id="generate" class="button quiet" data-icon="spark">Под сферу</button>
-            <!-- mac:end -->
           </div>
           <div class="editor-footer">
-            <button id="skip" class="button quiet">Пропустить</button>
+            <div class="editor-footer-actions"><button id="skip" class="button quiet">Пропустить</button><button id="mark-sent-editor" class="button secondary" data-icon="check">Отметить отправленным</button></div>
             <button id="open-chat" class="button primary">Открыть чат</button>
           </div>
         </div>
@@ -117,7 +116,6 @@
       </section>
     </section>
   </main>
-  <!-- mac:begin -->
   <section id="terminal-panel" class="terminal-panel" aria-label="Codex CLI">
     <div id="terminal-grip" title="Изменить высоту терминала" hidden></div>
     <div class="terminal-bar">
@@ -136,7 +134,6 @@
       </div>
     </div>
   </section>
-  <!-- mac:end -->
   <dialog id="dialog">
     <form id="modal-form">
       <div class="dialog-heading"><h2 id="dialog-title"></h2><button type="button" class="icon-button" id="dialog-close" aria-label="Закрыть" data-icon="close"></button></div>

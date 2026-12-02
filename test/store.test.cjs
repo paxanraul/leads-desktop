@@ -105,3 +105,41 @@ test('adds the VK contact field to an existing database and preserves campaign a
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test('imports later headers and hyperlink targets without treating generic labels as accounts', () => {
+  const rows = [
+    ['Список клиентов'],
+    ['Пояснение'],
+    ['№', 'Компания', 'Телефон', 'Telegram', 'WhatsApp', 'Текст для отправки', 'Telegram 2'],
+    [1, 'Цветы', '+7 999 111 22 33', 'Telegram', 'WhatsApp', 'Здравствуйте', 'Telegram'],
+    [2, 'Букет', '+7 999 111 22 34', 'Telegram', '', 'Добрый день', ''],
+    [3, 'Салон', '+7 999 111 22 35', '', '', 'Сообщение', '']
+  ];
+  const headers = headersFor(rows);
+  const mapping = guess(headers);
+  assert.equal(mapping.name, 1);
+  assert.equal(mapping.telegram, 3);
+  assert.equal(mapping.whatsapp, 4);
+  assert.equal(mapping.draft, 5);
+  const links = { 3: { 3: 'https://t.me/flowershop', 4: 'https://wa.me/79991112233' },
+    4: { 6: 'https://t.me/bouquet' } };
+  const result = preview(rows, mapping, [], links);
+  assert.deepEqual(result.map(row => row.row), [4, 5, 6]);
+  assert.equal(result[0].values.telegram, 'https://t.me/flowershop');
+  assert.equal(result[0].values.whatsapp, 'https://wa.me/79991112233');
+  assert.equal(result[1].values.telegram, 'https://t.me/bouquet');
+  assert.equal(result[1].values.whatsapp, '');
+  assert.equal(result[2].status, 'ready');
+  assert.equal(result[2].values.telegram, '');
+});
+
+test('does not infer messaging accounts from a phone column', () => {
+  const rows = [['Компания', 'Телефон'], ['Тест', '+7 999 111 22 33']];
+  const mapping = guess(headersFor(rows));
+  assert.equal(mapping.whatsapp, -1);
+  const item = preview(rows, mapping, [])[0];
+  assert.equal(item.status, 'ready');
+  assert.equal(item.values.phone, '+7 999 111 22 33');
+  assert.equal(item.values.telegram, '');
+  assert.equal(item.values.whatsapp, '');
+});

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const project = dirname(fileURLToPath(import.meta.url));
 
-export async function buildUI(outDir, { windows = false } = {}) {
+export async function buildUI(outDir, { windows = process.platform === 'win32' } = {}) {
   await mkdir(outDir, { recursive: true });
   await build({
     entryPoints: [join(project, 'ui', 'app.js')],
@@ -13,16 +13,12 @@ export async function buildUI(outDir, { windows = false } = {}) {
     define: { __LEADS_WINDOWS__: JSON.stringify(windows) },
     bundle: true, target: 'chrome130', minify: true
   });
-  if (windows) {
+  if (resolve(outDir) !== join(project, 'ui')) {
     const html = await readFile(join(project, 'ui', 'index.html'), 'utf8');
-    await writeFile(join(outDir, 'index.html'), html
-      .replace(/<!-- mac:begin -->[\s\S]*?<!-- mac:end -->/g, '')
-      .replace('<body>', '<body class="windows">')
-      .replace('⌘ F', 'Ctrl+F'));
+    await writeFile(join(outDir, 'index.html'), html);
     await copyFile(join(project, 'ui', 'style.css'), join(outDir, 'style.css'));
-  } else {
-    await copyFile(join(project, 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'), join(outDir, 'xterm.css'));
   }
+  await copyFile(join(project, 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'), join(outDir, 'xterm.css'));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

@@ -1,7 +1,7 @@
 {
   "name": "dispatch-macos",
   "productName": "Лиды",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Рабочее место для черновиков, контактов и мессенджеров",
   "author": "Local build",
   "private": true,
@@ -15,8 +15,10 @@
   },
   "dependencies": {
     "csv-parse": "^7.0.3",
+    "fflate": "^0.8.3",
     "node-pty": "1.1.0",
-    "read-excel-file": "9.3.20"
+    "read-excel-file": "9.3.20",
+    "saxen": "^11.2.0"
   },
   "devDependencies": {
     "@electron/packager": "20.3.0",

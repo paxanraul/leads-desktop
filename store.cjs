@@ -2,17 +2,11 @@ const { DatabaseSync } = require('node:sqlite');
 const { parse } = require('csv-parse/sync');
 
 const channels = ['telegram', 'whatsapp', 'max', 'vk'];
-const fields = ['name', 'sector', ...channels, 'notes', 'draft'];
+const fields = ['name', 'sector', ...channels, 'notes', 'draft', 'phone'];
 const clean = value => String(value ?? '').trim();
 const normal = value => clean(value).toLocaleLowerCase('ru').replace(/\s+/g, ' ');
 
-function phone(value) {
-  const input = clean(value);
-  if (!/^\+?[\d\s().-]+$/.test(input)) return '';
-  const digits = input.replace(/\D/g, '');
-  if (digits.length < 7 || digits.length > 15) return '';
-  return digits.length === 11 && digits.startsWith('8') ? '7' + digits.slice(1) : digits;
-}
+const { phone } = require('./phone-target.cjs');
 
 function telegram(value) {
   const raw = clean(value);
@@ -103,16 +97,33 @@ function contactValues(data) {
   ]));
 }
 
+function headerIndex(rows) {
+  let bestIndex = 0;
+  let bestScore = 0;
+  for (let index = 0; index < Math.min(rows.length, 30); index++) {
+    const row = rows[index] || [];
+    const mapping = guess(row.map(clean));
+    const recognized = fields.filter(field => mapping[field] >= 0).length;
+    const score = recognized + (mapping.name >= 0 ? 2 : 0);
+    if (recognized >= 2 && score > bestScore) {
+      bestIndex = index;
+      bestScore = score;
+    }
+  }
+  return bestIndex;
+}
+
 function headersFor(rows) {
-  return (rows[0] || []).map((value, index) => clean(value) || 'Колонка ' + (index + 1));
+  return (rows[headerIndex(rows)] || []).map((value, index) => clean(value) || 'Колонка ' + (index + 1));
 }
 
 function guess(headers) {
   const patterns = {
     name: [/^(компания|название|организация|клиент|контакт|name|company)$/, /название|компания/],
     sector: [/^(сфера|ниша|отрасль|категория|sector)$/, /сфера|ниша/],
+    phone: [/^(телефон|номер телефона|phone|phone number)$/, /телефон/],
     telegram: [/^telegram$|^телеграм$|^tg$/, /телеграм|telegram/],
-    whatsapp: [/^whatsapp$|^ватсап$|^wa$/, /whats.?app|ватсап/, /телефон|^номер$|^phone$/],
+    whatsapp: [/^whatsapp$|^ватсап$|^wa$/, /whats.?app|ватсап/],
     max: [/^max$|^макс$/, /\bmax\b|макс/],
     vk: [/^(вк|вконтакте|vk)$/, /вконтакте|\bvk\b|(?:^|\s)вк(?:\s|$)/],
     notes: [/^(заметка|заметки|комментарий|notes)$/, /заметк|комментарий/],
@@ -127,21 +138,48 @@ function guess(headers) {
   }));
 }
 
-function preview(rows, mapping, existing) {
+function preview(rows, mapping, existing, hyperlinks = {}) {
   const seen = new Set(existing.flatMap(identityKeys));
+  const headers = headersFor(rows);
+  const valid = {
+    telegram: value => Boolean(telegram(value).phone || telegram(value).username),
+    whatsapp: value => Boolean(whatsapp(value)),
+    max: value => Boolean(maxLink(value) || phone(value)),
+    vk: value => Boolean(vkLink(value))
+  };
   const results = [];
-  for (const [index, raw] of rows.slice(1).entries()) {
+  const start = headerIndex(rows) + 1;
+  for (const [index, raw] of rows.slice(start).entries()) {
     if (!raw.some(value => clean(value))) continue;
     const values = contactValues(Object.fromEntries(fields.map(key => [
       key, Number.isInteger(mapping[key]) && mapping[key] >= 0 ? raw[mapping[key]] : ''
     ])));
+    for (const channel of channels) {
+      const column = mapping[channel];
+      if (!Number.isInteger(column) || column < 0) continue;
+      const additional = headers.map((header, number) => {
+        const key = normal(header);
+        const pattern = { telegram: /^(telegram|телеграм|tg)\s*[2-9]$/, whatsapp: /^(whatsapp|ватсап|wa)\s*[2-9]$/, max: /^(max|макс)\s*[2-9]$/, vk: /^(vk|вк|вконтакте)\s*[2-9]$/ }[channel];
+        return pattern.test(key) ? number : -1;
+      }).filter(number => number >= 0);
+      const candidates = [column, ...additional].map(number =>
+        hyperlinks[index + start]?.[number] || raw[number]
+      );
+      const placeholders = /^(telegram|телеграм|tg|whatsapp|ватсап|wa|max|макс|vk|вк|вконтакте|нет|не найден|открыть)$/i;
+      values[channel] = candidates.map(clean).find(value => !placeholders.test(value) && valid[channel](value)) || '';
+    }
+    if (!values.max) {
+      for (const target of Object.values(hyperlinks[index + start] || {})) {
+        if (maxLink(target)) { values.max = target; break; }
+      }
+    }
     const keys = identityKeys(values);
     let status = 'ready';
     if (!values.name) status = 'noName';
-    else if (!channels.some(key => values[key])) status = 'noContact';
+    else if (!channels.some(key => values[key]) && !values.phone) status = 'noContact';
     else if (keys.some(key => seen.has(key))) status = 'duplicate';
     if (status === 'ready') keys.forEach(key => seen.add(key));
-    results.push({ row: index + 2, values, status });
+    results.push({ row: index + start + 1, values, status });
   }
   return results;
 }
@@ -179,6 +217,7 @@ function createStore(path) {
       whatsapp TEXT NOT NULL DEFAULT '',
       max TEXT NOT NULL DEFAULT '',
       vk TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
       draft TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending',
@@ -191,7 +230,8 @@ function createStore(path) {
       contact_id INTEGER NOT NULL REFERENCES contacts(id),
       status TEXT NOT NULL,
       channel TEXT,
-      marked_at TEXT NOT NULL
+      marked_at TEXT NOT NULL,
+      delivery TEXT
     );
     CREATE INDEX IF NOT EXISTS history_contact ON history(contact_id, id);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -199,11 +239,20 @@ function createStore(path) {
   if (!db.prepare("PRAGMA table_info('contacts')").all().some(column => column.name === 'vk')) {
     db.exec("ALTER TABLE contacts ADD COLUMN vk TEXT NOT NULL DEFAULT ''");
   }
+  if (!db.prepare("PRAGMA table_info('contacts')").all().some(column => column.name === 'phone')) {
+    db.exec("ALTER TABLE contacts ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+  }
+  if (!db.prepare("PRAGMA table_info('history')").all().some(column => column.name === 'delivery')) {
+    db.exec('ALTER TABLE history ADD COLUMN delivery TEXT');
+  }
   if (!db.prepare('SELECT 1 FROM campaigns LIMIT 1').get()) {
     db.prepare('INSERT INTO campaigns (name) VALUES (?)').run('Новая кампания');
   }
   const campaign = id => db.prepare('SELECT * FROM campaigns WHERE id=?').get(id);
-  const contacts = id => db.prepare('SELECT * FROM contacts WHERE campaign_id=? ORDER BY id').all(id);
+  const contacts = id => db.prepare(`
+    SELECT contacts.*, (SELECT delivery FROM history WHERE contact_id=contacts.id ORDER BY id DESC LIMIT 1) AS delivery
+    FROM contacts WHERE campaign_id=? ORDER BY id
+  `).all(id);
   const contact = id => db.prepare('SELECT * FROM contacts WHERE id=?').get(id);
   const insert = db.prepare(`INSERT INTO contacts (campaign_id, ${fields.join(', ')}) VALUES (?, ${fields.map(() => '?').join(', ')})`);
   const setting = key => db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value;
@@ -219,6 +268,18 @@ function createStore(path) {
       throw error;
     }
   }
+  function writeMark(id, status, channel) {
+    if (status === 'sent' && !channels.includes(channel)) throw new Error('Выбери мессенджер.');
+    if (!['sent', 'pending', 'skipped'].includes(status)) throw new Error('Неизвестный статус.');
+    if (!contact(id) || contact(id).status === status) return false;
+    const time = new Date().toISOString();
+    const sentChannel = status === 'sent' ? channel : null;
+    db.prepare('UPDATE contacts SET status=?, channel=?, sent_at=? WHERE id=?')
+      .run(status, sentChannel, sentChannel ? time : null, id);
+    db.prepare('INSERT INTO history (contact_id,status,channel,marked_at) VALUES (?,?,?,?)')
+      .run(id, status, sentChannel, time);
+    return true;
+  }
   return {
     close: () => db.close(),
     setting,
@@ -226,7 +287,7 @@ function createStore(path) {
     campaign,
     contacts,
     contact,
-    history: id => db.prepare('SELECT status,channel,marked_at FROM history WHERE contact_id=? ORDER BY id DESC').all(id),
+    history: id => db.prepare('SELECT status,channel,marked_at,delivery FROM history WHERE contact_id=? ORDER BY id DESC').all(id),
     state(id) {
       const campaigns = db.prepare('SELECT id,name FROM campaigns ORDER BY id DESC').all();
       const active = campaign(id || Number(setting('campaign')) || campaigns[0].id) || campaign(campaigns[0].id);
@@ -256,9 +317,9 @@ function createStore(path) {
     draft(id, draft) {
       db.prepare("UPDATE contacts SET draft=? WHERE id=? AND status <> 'sent'").run(draft, id);
     },
-    import(campaignId, rows, mapping) {
+    import(campaignId, rows, mapping, hyperlinks) {
       return transaction(() => {
-        const ready = preview(rows, mapping, contacts(campaignId)).filter(row => row.status === 'ready');
+        const ready = preview(rows, mapping, contacts(campaignId), hyperlinks).filter(row => row.status === 'ready');
         for (const { values } of ready) insert.run(campaignId, ...fields.map(key => values[key]));
         return ready.length;
       });
@@ -276,19 +337,20 @@ function createStore(path) {
       });
     },
     mark(id, status, channel) {
-      if (status === 'sent' && !channels.includes(channel)) throw new Error('Выбери мессенджер.');
-      if (!['sent', 'pending', 'skipped'].includes(status)) throw new Error('Неизвестный статус.');
-      if (!contact(id) || contact(id).status === status) return;
+      transaction(() => writeMark(id, status, channel));
+    },
+    saveAutomation(key, run, sent, reviews) {
       transaction(() => {
-        const time = new Date().toISOString();
-        const sentChannel = status === 'sent' ? channel : null;
-        db.prepare('UPDATE contacts SET status=?, channel=?, sent_at=? WHERE id=?')
-          .run(status, sentChannel, sentChannel ? time : null, id);
-        db.prepare('INSERT INTO history (contact_id,status,channel,marked_at) VALUES (?,?,?,?)')
-          .run(id, status, sentChannel, time);
+        for (const entry of (Array.isArray(sent) ? sent : sent ? [sent] : [])) {
+          if (writeMark(entry.id, 'sent', entry.channel)) db.prepare('UPDATE history SET delivery=? WHERE id = (SELECT max(id) FROM history WHERE contact_id=?)')
+            .run(entry.reconciled ? 'reconciled' : 'auto', entry.id);
+          if (entry.verify) setSetting('automation.verified.' + entry.channel, 'yes');
+        }
+        setSetting(key, JSON.stringify(run));
+        if (reviews) setSetting(reviews.key, JSON.stringify(reviews.value));
       });
     }
   };
 }
 
-module.exports = { createStore, fields, phone, telegram, whatsapp, maxLink, vkLink, vkPages, guess, headersFor, preview, parseCsv };
+module.exports = { createStore, fields, phone, telegram, whatsapp, maxLink, vkLink, vkPages, guess, headerIndex, headersFor, preview, parseCsv };

@@ -24,7 +24,7 @@ const [folder] = await packager({
   helperBundleId: 'local.contact.dispatch.helper',
   icon, platform: 'darwin', arch: 'arm64', overwrite: true,
   electronVersion: require('electron/package.json').version,
-  ignore: [/^\/(build|test)(\/|$)/, /^\/(build|package|package-windows)\.mjs$/, /^\/ui\/(app|codex)\.js$/, /^\/(icon\.swift|leads\.ico)$/],
+  ignore: [/^\/(build|test)(\/|$)/, /^\/(build|package|package-windows)\.mjs$/, /^\/ui\/(app|codex|automation)\.js$/, /^\/(icon\.swift|leads\.ico)$/],
   asar: false
 });
 const bundle = join(folder, 'Лиды.app');

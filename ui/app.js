@@ -1,8 +1,9 @@
+const { candidates, targetValue } = require('../phone-target.cjs');
 const $ = id => document.getElementById(id);
 const call = (name, ...args) => window.desktop.call(name, ...args);
 const channels = { telegram: 'Telegram', whatsapp: 'WhatsApp', max: 'MAX', ...(__LEADS_WINDOWS__ && { vk: 'ВК' }) };
 const tabs = ['draft', ...Object.keys(channels)];
-const fieldLabels = { name: 'Компания или имя', sector: 'Сфера', ...channels, notes: 'Заметка', draft: 'Готовый текст' };
+const fieldLabels = { name: 'Компания или имя', sector: 'Сфера', ...channels, notes: 'Заметка', draft: 'Готовый текст', phone: 'Телефон' };
 const statuses = { pending: 'К отправке', sent: 'Отправлено вручную', skipped: 'Пропущено' };
 const iconShapes = {
   brand: '<path d="M5 5h14v10h-8l-4 4v-4H5z"/><path d="M9 10h6"/>',
@@ -36,6 +37,8 @@ function icon(name) {
   return part.content.firstElementChild;
 }
 if (__LEADS_WINDOWS__) {
+  document.body.classList.add('windows');
+  $('search-shortcut').textContent = 'Ctrl+F';
   const tab = document.createElement('button');
   tab.type = 'button';
   tab.dataset.tab = 'vk';
@@ -86,6 +89,12 @@ let activeTab = 'draft';
 let modalEpoch = 0;
 const webState = {};
 
+function sentLabel(entry) {
+  if (entry.delivery === 'auto') return 'Отправлено автоматически';
+  if (entry.delivery === 'reconciled') return 'Отправка подтверждена вручную';
+  return statuses.sent;
+}
+
 function contact() {
   return state?.contacts.find(item => item.id === selectedId);
 }
@@ -113,6 +122,20 @@ async function refresh(preferred = selectedId) {
   render();
 }
 
+async function refreshAfterAutomation(campaignId) {
+  if (!state || state.campaign.id !== campaignId) return;
+  const updated = await call('state', campaignId);
+  if (!state || state.campaign.id !== campaignId) return;
+  state = updated;
+  const selected = contact();
+  if (filter === 'pending' && selected?.status !== 'pending') {
+    selectedId = state.contacts.find(item => item.status === 'pending')?.id;
+    chosenChannel = undefined;
+    attempt = undefined;
+  }
+  render();
+}
+
 function render() {
   const campaignPicker = $('campaign');
   campaignPicker.replaceChildren(...state.campaigns.map(campaign => new Option(campaign.name, campaign.id)));
@@ -131,7 +154,7 @@ function renderQueue() {
 
   const query = $('search').value.trim().toLocaleLowerCase('ru');
   const results = state.contacts.filter(item => item.status === filter &&
-    [item.name, item.sector, ...Object.keys(channels).map(key => item[key])].join(' ').toLocaleLowerCase('ru').includes(query));
+    [item.name, item.sector, item.phone, ...Object.keys(channels).map(key => item[key])].join(' ').toLocaleLowerCase('ru').includes(query));
   const queue = $('queue');
   const scrollTop = queue.scrollTop;
   const rows = results.map(row => {
@@ -143,9 +166,9 @@ function renderQueue() {
     if (row.sector) label.append(el('small', row.sector));
     const serviceIcons = el('span', null, 'row-icons');
     for (const key of Object.keys(channels)) {
-      if (row[key]) {
+      if (row[key] || candidates(row, key).length) {
         const wrapper = el('span');
-        wrapper.title = channels[key];
+        wrapper.title = channels[key] + (row[key] ? '' : ' · по номеру телефона');
         wrapper.dataset.icon = key;
         wrapper.append(icon(key));
         serviceIcons.append(wrapper);
@@ -196,7 +219,7 @@ function renderEditor() {
   $('draft').value = row.draft;
   $('draft').readOnly = row.status === 'sent';
   const channelKeys = Object.keys(channels);
-  if (!row[chosenChannel]) chosenChannel = channelKeys.find(channel => row[channel]);
+  if (!chosenChannel || !(targetValue(row, chosenChannel) || candidates(row, chosenChannel).length)) chosenChannel = channelKeys.find(channel => targetValue(row, channel) || candidates(row, channel).length);
   $('channel-picker').replaceChildren(...channelKeys.map(channel => {
     const node = button(channels[channel], 'secondary', () => {
       chosenChannel = channel;
@@ -205,8 +228,8 @@ function renderEditor() {
     node.dataset.channel = channel;
     node.dataset.icon = channel;
     node.prepend(icon(channel));
-    node.disabled = !row[channel];
-    node.title = row[channel] || 'Добавь контакт в карточке';
+    node.disabled = !(targetValue(row, channel) || candidates(row, channel).length);
+    node.title = targetValue(row, channel) || (candidates(row, channel).length ? 'Выбрать номер телефона' : 'Добавь контакт в карточке');
     return node;
   }));
   renderChannels();
@@ -214,11 +237,11 @@ function renderEditor() {
   status.dataset.status = row.status;
   status.hidden = row.status === 'pending';
   status.textContent = row.status === 'sent'
-    ? statuses.sent + ' в ' + channels[row.channel] + ' · ' + new Date(row.sent_at).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
+    ? sentLabel(row) + ' в ' + channels[row.channel] + ' · ' + new Date(row.sent_at).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
     : statuses[row.status];
   $('skip').textContent = row.status === 'pending' ? 'Пропустить' : 'Вернуть в очередь';
   $('common-text').disabled = row.status === 'sent';
-  if (!__LEADS_WINDOWS__) $('generate').disabled = row.status === 'sent';
+  $('generate').disabled = row.status === 'sent';
   updateDraftCount();
 }
 
@@ -227,6 +250,8 @@ function renderChannels() {
   const link = $('open-chat');
   link.textContent = chosenChannel ? 'Открыть ' + channels[chosenChannel] : 'Открыть чат';
   link.disabled = !chosenChannel;
+  $('mark-sent-editor').disabled = !chosenChannel || contact()?.status !== 'pending';
+  $('mark-sent-editor').title = chosenChannel ? 'Отметить отправку в ' + channels[chosenChannel] : 'Сначала выбери мессенджер';
 }
 
 function positionWeb() {
@@ -241,12 +266,13 @@ function renderWeb() {
   const target = attempt?.channel === activeTab && attempt.id === selectedId ? attempt : null;
   const web = webState[activeTab];
   const row = contact();
-  $('web-contact').textContent = target && row ? row.name + ' · ' + row[activeTab] : channels[activeTab];
+  $('web-contact').textContent = target && row ? row.name + ' · ' + (target.raw || row[activeTab] || '') : channels[activeTab];
   $('web-contact').title = $('web-contact').textContent;
   let hint = web?.loading ? 'Загрузка…' : 'Веб-версия';
   if (target && !web?.loading) {
     hint = target.direct ? 'Проверь адресата и текст перед отправкой' : 'Найди адресата во вкладке и вставь текст';
     if ((activeTab === 'max' || activeTab === 'vk') && target.direct) hint = 'Проверь адресата и вставь скопированный текст';
+    if (activeTab === 'max' && target.phoneSearch) hint = 'Номер скопирован: вставь его в поиск MAX, выбери получателя и нажми «Скопировать текст»';
     if (target.profile) hint = 'Нажми «Написать сообщение» в ВК и вставь скопированный текст';
   }
   $('web-hint').textContent = hint;
@@ -272,16 +298,34 @@ async function openChat() {
   const row = contact();
   const channel = chosenChannel;
   if (!row || !channel) return;
-  const target = await call('web:chat', { channel, raw: row[channel], draft: row.draft });
+  const available = candidates(row, channel);
+  let raw = targetValue(row, channel);
+  if (available.length > 1) {
+    const [fieldNode, input] = selectField('Номер получателя', available.map(number => ['+' + number, number]), available[0]);
+    modal('Выбери номер', [el('p', 'У контакта несколько номеров. Выбери, на какой открыть чат.'), fieldNode],
+      [cancel(), submitButton('Открыть чат')], async () => {
+        const selected = input.value;
+        $('dialog').close();
+        await openSelectedChat(row, channel, selected);
+      });
+    return;
+  }
+  await openSelectedChat(row, channel, raw);
+}
+
+async function openSelectedChat(row, channel, raw) {
+  const phoneSearch = channel === 'max' && candidates({ max: raw }, 'max').length === 1;
+  const target = await call('web:chat', { channel, raw, draft: phoneSearch ? '' : row.draft });
+  if (phoneSearch) await call('copy', '+' + raw);
   if (row.id !== selectedId) return;
-  attempt = { ...target, id: row.id, channel };
+  attempt = { ...target, id: row.id, channel, raw, phoneSearch };
   await switchTab(channel);
 }
 
 async function mark(status) {
   const row = contact();
   if (!row) return;
-  const channel = status === 'sent' ? attempt?.channel : undefined;
+  const channel = status === 'sent' ? (activeTab === 'draft' ? chosenChannel : attempt?.channel) : undefined;
   const pending = state.contacts.filter(item => item.status === 'pending' && item.id !== row.id);
   const next = status === 'pending' ? row.id : pending.find(item => item.id > row.id)?.id || pending[0]?.id || row.id;
   await call('contact:mark', row.id, status, channel);
@@ -351,14 +395,10 @@ function campaignDialog(existing) {
   const grid = el('div', null, 'form-grid');
   const [name, nameInput] = field('Название', existing?.name, { required: true, full: true });
   grid.append(name);
-  let offerInput;
-  if (!__LEADS_WINDOWS__) {
-    const [offer, input] = field('Что ты предлагаешь', existing?.offer, { multiline: true, full: true, placeholder: 'Например, сайты с каталогом и быстрым заказом.' });
-    grid.append(offer);
-    offerInput = input;
-  }
+  const [offer, offerInput] = field('Что ты предлагаешь', existing?.offer, { multiline: true, full: true, placeholder: 'Например, сайты с каталогом и быстрым заказом.' });
+  grid.append(offer);
   modal(existing ? 'Настройки кампании' : 'Новая кампания', [grid], [cancel(), submitButton('Сохранить')], async () => {
-    const id = await call('campaign:save', { ...existing, name: nameInput.value, offer: offerInput?.value ?? existing?.offer ?? '' });
+    const id = await call('campaign:save', { ...existing, name: nameInput.value, offer: offerInput.value });
     $('dialog').close();
     await load(id);
   });
@@ -398,7 +438,7 @@ async function historyDialog() {
   const list = el('ul', null, 'history-list');
   for (const entry of entries) {
     const time = new Date(entry.marked_at).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
-    const title = entry.status === 'pending' ? 'Возвращён в очередь' : statuses[entry.status];
+    const title = entry.status === 'pending' ? 'Возвращён в очередь' : (entry.status === 'sent' ? sentLabel(entry) : statuses[entry.status]);
     const line = el('li');
     line.append(el('span', entry.channel ? title + ' в ' + channels[entry.channel] : title), el('small', time));
     list.append(line);
@@ -414,6 +454,7 @@ async function importDialog() {
   const [sheetField, sheetSelector] = selectField('Лист', selected.sheets.map((sheet, index) => [sheet.sheet, index]), 0);
   heading.append(el('p', selected.name), sheetField);
   const grid = el('div', null, 'form-grid');
+  const headerHint = el('p', '', 'import-legend');
   const legend = el('p', '', 'import-legend');
   const sample = el('div', null, 'import-preview');
   const importButton = submitButton('Импортировать');
@@ -425,7 +466,7 @@ async function importDialog() {
   const dialog = $('dialog');
   const dispose = () => { if (!committed) call('import:discard').catch(() => {}); };
   dialog.addEventListener('close', dispose, { once: true });
-  modal('Импорт контактов', [heading, grid, legend, sample], [cancel(), importButton], async () => {
+  modal('Импорт контактов', [heading, headerHint, grid, legend, sample], [cancel(), importButton], async () => {
     importButton.disabled = true;
     try {
       const previous = contact();
@@ -454,13 +495,14 @@ async function importDialog() {
     const titles = { ready: 'Готово', duplicate: 'Дубль', noName: 'Без имени', noContact: 'Без контакта' };
     const table = el('table');
     const header = el('tr');
-    ['Строка', 'Компания', 'Каналы', 'Статус'].forEach(title => header.append(el('th', title)));
+    ['Строка', 'Компания', 'Контакты из таблицы', 'Статус'].forEach(title => header.append(el('th', title)));
     table.append(el('thead'));
     table.tHead.append(header);
     const body = table.createTBody();
     for (const { row, values, status } of rows) {
       const line = body.insertRow();
-      const names = Object.keys(channels).filter(channel => values[channel]).map(channel => channels[channel]);
+      const names = Object.keys(channels).filter(channel => values[channel]).map(channel => channels[channel] + ': ' + values[channel]);
+      if (values.phone) names.push('Телефон: ' + values.phone + ' (проверить мессенджеры)');
       [row, values.name, names.join(', '), titles[status]].forEach(value => line.append(el('td', value)));
     }
     sample.replaceChildren(table);
@@ -472,6 +514,7 @@ async function importDialog() {
     const data = await call('import:headers', Number(sheetSelector.value));
     if (!dialog.open || current !== headerSequence) return;
     mapping = data.mapping;
+    headerHint.textContent = 'Заголовки найдены в строке ' + data.headerRow + '. Контакты взяты из таблицы. Их наличие в мессенджерах не проверялось.';
     const options = [['Не импортировать', -1], ...data.headers.map((value, index) => [value, index])];
     grid.replaceChildren(...Object.entries(fieldLabels).map(([key, label]) => {
       const [wrapper, control] = selectField(label, options, mapping[key]);
@@ -564,17 +607,29 @@ const actions = {
     await call('copy', contact()?.draft || '');
     $('web-hint').textContent = 'Текст скопирован';
   },
-  'mark-sent': () => mark('sent'), 'web-skip': () => mark('skipped'),
+  'mark-sent': () => mark('sent'), 'mark-sent-editor': () => mark('sent'), 'web-skip': () => mark('skipped'),
   skip: () => mark(contact().status === 'pending' ? 'skipped' : 'pending'),
   'common-text': commonTextDialog,
   'dialog-close': () => $('dialog').close()
 };
 for (const [id, action] of Object.entries(actions)) $(id).addEventListener('click', run(action));
 
-if (!__LEADS_WINDOWS__) {
-  require('./codex.js').setupCodex({
-    $, call, contact, getState: () => state, getModalEpoch: () => modalEpoch,
-    field, button, submitButton, el, formError, modal, refresh, notify, cancel, positionWeb, message, run
-  });
-}
+require('./automation.js').setupAutomation({
+  $, call, el, button, modal, cancel, selectField, run, notify,
+  getState: () => state, refresh, refreshAfterAutomation,
+  async openReview(campaignId, id, channel) {
+    if (state.campaign.id !== campaignId) await load(campaignId, id);
+    else await selectContact(id);
+    const row = contact();
+    if (!row) return;
+    chosenChannel = channel;
+    const target = await call('web:chat', { channel, raw: targetValue(row, channel), draft: '' });
+    attempt = { ...target, id, channel };
+    await switchTab(channel);
+  }
+});
+require('./codex.js').setupCodex({
+  $, call, contact, getState: () => state, getModalEpoch: () => modalEpoch,
+  field, button, submitButton, el, formError, modal, refresh, notify, cancel, positionWeb, message, run
+});
 load().catch(error => notify(message(error)));
